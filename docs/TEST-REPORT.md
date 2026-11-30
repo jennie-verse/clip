@@ -250,3 +250,15 @@
 ### Pending (실기기)
 
 - Replace Text 동작·항목 이름(Show More, Regular Expression, Updated Text)은 Apple 문서에서 확인하지 못했고 외부 자료와 일치만 확인했습니다. 단계를 넣은 뒤 **Test passed**가 보이는지 확인이 필요합니다.
+
+## 2026-11-30 실기기 확인 (`2026.11.30-addfull3`, 사용자 iPhone)
+
+| 확인 | 결과 |
+|---|---|
+| Replace Text 없는 올바른 단축어, `시험 ` + 영문 400자 + ` 끝` | 2~3자만 저장(원인 확정) |
+| 두 줄 테스트 문장(`addfull2`) | `Test passed` |
+| Replace Text 추가, **Regular Expression 꺼짐** | `Test incomplete`, 50자 이하 저장. 공유받은 단축어의 구성을 읽어 스위치가 꺼진 것을 확인(순서·연결·두 값은 정상) |
+| Regular Expression 켠 뒤 400자 구간이 든 테스트 문장 | **`Test passed`** — 해결 확인 |
+
+위 절의 Pending 중 Replace Text 단계의 실기기 확인은 완료되었습니다. 남은 Pending: 홈 화면 앱 갱신, 공유 시트 실행 방식.
+
