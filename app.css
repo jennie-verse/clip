@@ -568,6 +568,7 @@ body {
   border-radius: 10px;
   overflow-x: auto;
 }
+.steps code.test-line { display: block; margin: 6px 0; overflow-wrap: anywhere; }
 .url-box code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: .8333rem;

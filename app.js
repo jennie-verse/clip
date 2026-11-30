@@ -17,7 +17,7 @@
 // ./sw.js — Clip loads as a plain script (no <script type="module">), so
 // this lives here instead of a separate version.js the way the ES-module
 // apps do it.
-const APP_BUILD = '2026.11.19-shortcutauto2';
+const APP_BUILD = '2026.11.30-addfull1';
 const CONFIG = {
   appName: 'Clip',
   fileBase: 'clip',
@@ -650,31 +650,94 @@ function writeClipboard(text) {
 
 // The Shortcut hands text over as a raw ?add= URL-encoded query param, built
 // by iOS Shortcuts' own "URL Encode" + "Open URLs" actions — not by this app.
-// This is the automatic route: no tap in Clip, no clipboard read, so it works
-// the same in every build. Length: the GitHub Pages server answers a request
-// URL of 8,192+ bytes with HTTP 414 (measured 2026-11-19), which only matters
-// when the Service Worker is not already serving Clip (first visit, cleared
-// site data); an installed Service Worker answers the navigation from its
-// cache. Nothing in Apple's docs limits the Open URLs action itself. If an
-// address is ever cut through the percent-encoding, it ends in a dangling "%"
-// or "%A". That is detectable even though the *original* length never was:
-// URLSearchParams silently decodes a broken tail rather than throwing, so a
-// cut-short clip would otherwise save with no sign anything was wrong —
-// indistinguishable from a normal short clip. Flag it instead.
-function rawQueryParam(search, key) {
-  const match = new RegExp('[?&]' + key + '=([^&]*)').exec(search);
-  return match ? match[1] : null;
-}
+// This is the automatic route: no tap in Clip, no clipboard read.
+//
+// When a Shortcut skips URL Encode (or its Text box holds the plain Clipboard
+// variable), two different things shorten the text:
+//   1. Shortcuts itself turns the Text into a URL and keeps only the part up to
+//      the first space, new line, quote or bracket (reproduced with the macOS
+//      ContentKit framework, 2026-11-30). The rest never reaches this page, so
+//      Clip cannot restore it — it can only make the short result visible (the
+//      character count in the "Saved" message, and the test-line check below).
+//      The same coercion also cut a correctly encoded address in front of an
+//      unbroken run of about 300 or more letters/digits (a very long token);
+//      the ?paste=1 route is the way around that.
+//   2. A bare "&" or "#" that does arrive used to end the value here too
+//      ("&" starts the next parameter, "#" starts the fragment). A correctly
+//      encoded value contains neither, so everything after add= is kept as text.
+//
+// Length: the GitHub Pages server answers a request URL of 8,192+ bytes with
+// HTTP 414 (measured 2026-11-19), which only matters when the Service Worker is
+// not already serving Clip (first visit, cleared site data). If an address is
+// ever cut through the percent-encoding, it ends in a dangling "%" or "%A".
+// That is detectable even though the *original* length never was: URL decoding
+// silently accepts a broken tail rather than throwing, so a cut-short clip would
+// otherwise save with no sign anything was wrong. Flag it instead.
 function looksTruncatedByUrlLimit(rawValue) {
   return typeof rawValue === 'string' && /%[0-9A-Fa-f]?$/.test(rawValue);
 }
 
+/* The Shortcut's "URL Encode" writes a space as %20, so a bare "+" in the
+   address is a real plus sign (phone numbers such as +82 10…), not
+   form-encoding for a space. URLSearchParams would turn it into a space, so
+   protect it first. */
+function queryParams(query) { return new URLSearchParams(query.replace(/\+/g, '%2B')); }
+
+/**
+ * Reads ?add= and what travels with it. Returns null when there is no add=.
+ * pin= and label= work before add=, and after it when the text is encoded.
+ * unencoded: the text holds a bare "&" or "#", so all of it (parameters-looking
+ * parts included) is treated as text — saving too much beats losing the end.
+ */
+const ADD_PARAM = /[?&]add(?:=|(?=&|$))/;   // a cut address can arrive as a bare "?add"
+function readAddIntake(search, hash) {
+  const found = ADD_PARAM.exec(search);
+  if (!found) return null;
+  const before = search.slice(1, found.index);
+  const whole = search.slice(found.index + found[0].length) + hash;
+
+  // Walk back over trailing options once (one pass, however many there are).
+  const after = [];
+  let end = whole.length;
+  while (end > 0) {
+    const amp = whole.lastIndexOf('&', end - 1);
+    if (amp < 0 || !/^(?:pin=[01]|label=[^&#]*)$/.test(whole.slice(amp + 1, end))) break;
+    after.push(whole.slice(amp + 1, end));
+    end = amp;
+  }
+  after.reverse();
+  let value = whole.slice(0, end);
+  const unencoded = /[&#]/.test(value);
+  if (unencoded) value = whole;
+
+  const options = queryParams([before].concat(unencoded ? [] : after).filter(Boolean).join('&'));
+  return {
+    raw: value,
+    text: queryParams('add=' + value.replace(/&/g, '%26')).get('add'),
+    unencoded,
+    pin: options.get('pin') === '1',
+    label: options.get('label') || ''
+  };
+}
+
+/** 'pass' / 'partial' when the saved text is the guide's test line (whole, or only its beginning). */
+function testLineResult(text) {
+  const got = String(text).replace(/\r\n/g, '\n').trimEnd();
+  if (got === TEST_LINE) return 'pass';
+  // The shorter line that earlier builds copied is not a failed run.
+  if (got === OLD_TEST_LINE || !got.startsWith('테스트') || !TEST_LINE.startsWith(got)) return null;
+  return 'partial';
+}
+
 function handleUrlIntake() {
-  let params;
-  // The Shortcut's "URL Encode" writes a space as %20, so a bare "+" in the address
-  // is a real plus sign (phone numbers such as +82 10…), not form-encoding for a
-  // space. URLSearchParams would turn it into a space, so protect it first.
-  try { params = new URLSearchParams(location.search.replace(/\+/g, '%2B')); } catch (e) { return; }
+  let intake, params;
+  try {
+    // A bare "#" at the very end leaves location.hash empty but is still part of the text.
+    const hash = location.hash || (String(location.href).endsWith('#') ? '#' : '');
+    intake = readAddIntake(location.search, hash);
+    // Anything after add= belongs to that intake, so ?paste= is only looked for without it.
+    params = queryParams(intake ? location.search.slice(0, location.search.search(ADD_PARAM)) : location.search);
+  } catch (e) { return; }
 
   // ?paste=1 → the long-text route: a Shortcut opens Clip with this short,
   // fixed URL (no payload in the query string at all) while the text sits on
@@ -690,24 +753,32 @@ function handleUrlIntake() {
     return;
   }
 
-  const add = params.get('add');
-  if (add == null) return;
+  if (!intake) return;
 
-  const rawAdd = rawQueryParam(location.search, 'add');
+  // The fragment can be part of the text (see readAddIntake), so it goes too.
+  try { history.replaceState({}, '', location.pathname); } catch (e) { /* ignore */ }
 
-  try { history.replaceState({}, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
-
-  const pin = params.get('pin') === '1';
-  const label = params.get('label') || '';
-  const res = addItem('clip', add, { pinned: pin, label });
+  // A full pin list must not cost the text: nobody can retype it from here.
+  const pinFull = intake.pin && countPinned() >= CONFIG.maxPinned;
+  const res = addItem('clip', intake.text, { pinned: intake.pin && !pinFull, label: intake.label });
   if (!res) {
-    if (String(add).trim() === '') toast('Nothing to add — the clip was empty.', 'warn');
+    if (intake.text.trim() === '') toast('Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', 'warn', 7000);
     return;
   }
+  if (pinFull && !res.item.pinned) toast('Pin limit reached (' + CONFIG.maxPinned + '). Saved without pinning.', 'warn', 5000);
   render();
   flashCard(res.item.id);
-  afterAddToast(res, 'clip');
-  if (looksTruncatedByUrlLimit(rawAdd)) {
+  // The count lets a shortened clip be noticed right away.
+  afterAddToast(res, 'clip', { count: true });
+
+  const test = testLineResult(intake.text);
+  if (test === 'pass') {
+    toast('Test passed — the whole test line arrived.', 'ok', 5000);
+  } else if (test === 'partial') {
+    toast('Test incomplete — only the beginning arrived. If you were testing your Shortcut, its Text box must end with the blue URL Encoded Text pill.', 'warn', 10000);
+  } else if (intake.unencoded) {
+    toast('Your Shortcut sent this without URL Encode, so part of it may be missing. See Settings > How to make one.', 'warn', 10000);
+  } else if (looksTruncatedByUrlLimit(intake.raw)) {
     toast('This clip may have been cut short on its way to Clip — for long text, copy it again and tap Paste from clipboard.', 'warn', 7000);
   }
 }
@@ -872,17 +943,21 @@ function toast(message, kind, ms) {
   span.className = 'toast-text';
   span.textContent = message;
   box.appendChild(span);
+  // Tap to dismiss, so stacked messages never keep a button covered. An Undo toast stays.
+  box.addEventListener('click', () => { if (!box.querySelector('.toast-action')) box.remove(); });
   el['toast-wrap'].appendChild(box);
   setTimeout(() => box.remove(), ms || 2600);
   return box;
 }
-function afterAddToast(res, kind) {
+function afterAddToast(res, kind, opts = {}) {
+  const length = res.item.text.length;
+  const count = opts.count ? ' · ' + length.toLocaleString() + (length === 1 ? ' character' : ' characters') : '';
   if (res.truncated) {
     toast('Text was long — saved the first ' + CONFIG.maxTextLength.toLocaleString() + ' characters.', 'warn', 6000);
   } else if (res.merged) {
-    toast('Already had this — moved it to the top.', 'ok');
+    toast('Already had this — moved it to the top' + count + '.', 'ok', count ? 4000 : undefined);
   } else {
-    toast('Saved.', 'ok', 1800);
+    toast('Saved' + count + '.', 'ok', count ? 4000 : 1800);
   }
 }
 let undoSnapshot = null, undoTimer = null;
@@ -1117,7 +1192,9 @@ function applyRetentionUI() {
 function baseUrl() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
 function appUrl() { return baseUrl() + '?add='; }
 function pasteShortcutUrl() { return baseUrl() + '?paste=1'; }
-const TEST_LINE = '테스트 clip & 100% + 한글';
+// Two lines with the characters that usually break a Shortcut (spaces, new line, & % + # quotes, brackets).
+const TEST_LINE = '테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.\n둘째 줄';
+const OLD_TEST_LINE = '테스트 clip & 100% + 한글';
 
 function backupAgoText(iso) {
   const then = new Date(iso).getTime();
@@ -2002,7 +2079,7 @@ function bind() {
   el['btn-copy-url2'].addEventListener('click', copyAddress(appUrl));
   el['btn-copy-paste-url'].addEventListener('click', copyAddress(pasteShortcutUrl));  // long-text address (?paste=1)
   el['btn-copy-paste-url2'].addEventListener('click', copyAddress(pasteShortcutUrl));
-  // A line with the characters that usually break things (& % + Korean), to test a new Shortcut with one tap.
+  // Copies the test line, to check a Shortcut with one run (testLineResult reports the outcome).
   el['btn-copy-test'].addEventListener('click', () => writeClipboard(TEST_LINE)
     .then(() => toast('Test line copied.', 'ok'))
     .catch(() => toast('Could not copy — press and hold the test line instead.', 'warn', 4000)));

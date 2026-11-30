@@ -317,10 +317,10 @@
 
       <h3 class="sec-head">2 · Test it</h3>
       <ol class="steps">
-        <li>Tap <b>Copy test line</b>. It copies <code>테스트 clip &amp; 100% + 한글</code>.
+        <li>Tap <b>Copy test line</b>. It copies these two lines: <code class="test-line">테스트 clip &amp; 100% + 한글 #1 (a) "b" [c] 끝.<br>둘째 줄</code>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-test">Copy test line</button>
         </li>
-        <li>Run <b>Add to Clip</b>: tap ▶ in the editor, or tap it in the Shortcuts list. Clip opens in Safari, shows “Saved.”, and the same line is the top card.</li>
+        <li>Run <b>Add to Clip</b>: tap ▶ in the editor, or tap it in the Shortcuts list. Clip opens in Safari and shows <b>“Test passed — the whole test line arrived.”</b> If it says <b>“Test incomplete”</b>, or only the first word was saved, see <b>If something is off</b> below. Every automatic save also shows how many characters arrived.</li>
       </ol>
 
       <h3 class="sec-head">3 · Register a way to run it <span class="opt">(pick one)</span></h3>
@@ -346,7 +346,10 @@
 
       <h3 class="sec-head">If something is off</h3>
       <ul class="steps">
-        <li><b>“Nothing to add — the clip was empty.”</b> Nothing was on the clipboard, or the blue <b>URL Encoded Text</b> pill is missing from the Text box.</li>
+        <li><b>Only the first word or first few characters are saved</b>: most likely the text is travelling without <b>URL Encode</b>. Shortcuts then keeps only the part before the first space, new line, quote or similar mark. Open the shortcut and check three things: <b>URL Encode</b> comes right before <b>Text</b>; the pill after “=” in the Text box is <b>URL Encoded Text</b>, not <b>Clipboard</b> or <b>Shortcut Input</b>; and <b>Open URLs</b> shows the <b>Text</b> pill. Then run the test again. Clip cannot restore the missing part, so copy that text again.</li>
+        <li><b>Still cut, and the text has a very long link or code</b> (a few hundred letters or digits with no break): Shortcuts can cut such text even when it is set up correctly. Use <b>Paste from clipboard</b> instead (step 5).</li>
+        <li><b>“Your Shortcut sent this without URL Encode”</b>: same fix. Clip kept everything that arrived, including the parts after “&amp;” or “#”.</li>
+        <li><b>“Nothing to add — the clip was empty.”</b> Nothing was on the clipboard, or the blue <b>URL Encoded Text</b> pill is missing from the Text box, or unencoded text began with a space, new line or quote.</li>
         <li><b>The saved card says “URL Encoded Text”</b> (or looks like an address): the variable was typed as words. Delete it and insert it with <b>Select Variable</b>.</li>
         <li><b>A page that says “Error: URI Too Long”</b>: the clip is too long for this route. See step 5.</li>
         <li><b>The clip is not in the Home Screen app.</b> The Shortcut opens Clip in Safari, which keeps its own storage. Turn on Sync, or use <b>Import from the other mode</b> in Settings.</li>

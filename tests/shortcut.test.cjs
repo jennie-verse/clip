@@ -238,8 +238,9 @@ test('every element id app.js looks up exists in index.html, and the Paste sheet
   assert.ok(js.includes("el['btn-copy-paste-url2'].addEventListener('click', copyAddress(pasteShortcutUrl))"), 'guide paste-address copy button');
   assert.ok(js.includes("el['app-url'].textContent = appUrl()") && js.includes("el['guide-url'].textContent = appUrl()"), 'the main addresses shown are the automatic ?add= one');
   // The test line the guide shows is exactly the one its button copies (and it has the characters that usually break things).
-  assert.ok(js.includes("const TEST_LINE = '테스트 clip & 100% + 한글';"), 'copied test line');
-  assert.ok(html.includes('<code>테스트 clip &amp; 100% + 한글</code>'), 'shown test line matches the copied one');
+  const shown = html.match(/<code class="test-line">(테스트 [\s\S]*?)<\/code>/);
+  assert.ok(shown, 'test line shown in the guide');
+  assert.equal(shown[1].replace('<br>', '\n').replace('&amp;', '&'), loadClip().run('TEST_LINE'), 'shown test line matches the copied one');
   assert.ok(js.includes("el['btn-copy-test'].addEventListener('click', () => writeClipboard(TEST_LINE)"), 'test-line button wiring');
   // The automatic recipe comes first on screen; the two-tap route is the long-text fallback after it.
   assert.ok(html.indexOf('id="app-url"') < html.indexOf('id="app-paste-url"'), 'Settings: automatic address before the long-text address');
@@ -265,7 +266,7 @@ for (const [name, text] of [
     assert.equal(h.sheetOpen(), false, 'no Paste sheet');
     assert.equal(h.editorCalls.length, 0, 'no Write sheet');
     assert.deepEqual(h.replaced, ['/clip/'], 'the query is removed from the address bar');
-    assert.deepEqual(h.toasts.map(t => t.message), ['Saved.']);
+    assert.deepEqual(h.toasts.map(t => t.message), ['Saved · ' + h.texts()[0].length.toLocaleString() + ' characters.']);
   });
 }
 
@@ -277,7 +278,7 @@ test('?add= with pin=1 and label= applies both; an empty ?add= saves nothing and
   const empty = loadClip({ search: '?add=' });
   empty.run('handleUrlIntake()');
   assert.deepEqual(empty.texts(), []);
-  assert.deepEqual(empty.toasts, [{ message: 'Nothing to add — the clip was empty.', kind: 'warn' }]);
+  assert.deepEqual(empty.toasts, [{ message: 'Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', kind: 'warn' }]);
 });
 
 test('?add= keeps 20,000 characters of a longer text and says so; a cut-through-the-encoding address is flagged', T, () => {
@@ -313,4 +314,100 @@ test('the two addresses: the automatic one ends in ?add=, the long-text one in ?
   const h = loadClip();
   assert.equal(h.run('appUrl()'), 'https://example.test/clip/?add=');
   assert.equal(h.run('pasteShortcutUrl()'), 'https://example.test/clip/?paste=1');
+});
+
+// ── Only the first few characters saved (2026-11-30): a Shortcut that sends text without URL Encode ──────
+// What reaches the page: the browser writes spaces and Korean as %XX but leaves a bare & and # alone.
+const clipsFrom = h => Array.from(h.run('state.items.map(i => [i.text, i.pinned, i.label])'), row => Array.from(row));
+const intakeOf = (search, hash = '') => {
+  const h = loadClip({ search });
+  h.context.location.hash = hash;
+  h.run('handleUrlIntake()');
+  return h;
+};
+
+for (const [name, search, hash, expected] of [
+  ['a bare &', '?add=Tom%20&%20Jerry%20show', '', 'Tom & Jerry show'],
+  ['a link with its own query string', '?add=https://example.com/a?x=1&y=2', '', 'https://example.com/a?x=1&y=2'],
+  ['a link with a query string and a fragment', '?add=https://example.com/a?x=1&y=2', '#part', 'https://example.com/a?x=1&y=2#part'],
+  ['a bare #', '?add=Room%20', '#402%20floor', 'Room #402 floor'],
+  ['text that starts with #', '?add=', '#hashtag', '#hashtag'],
+  ['a trailing &', '?add=R&', '', 'R&'],
+  ['paste=1 inside the text', '?add=x&paste=1', '', 'x&paste=1'],
+  ['pin=1 inside text that also has a bare &', '?add=a&b&pin=1', '', 'a&b&pin=1'],
+  ['+ and a stray % next to a bare &', '?add=1+1&100%zz', '', '1+1&100%zz'],
+]) {
+  test('?add= keeps the whole unencoded text and says why: ' + name, T, () => {
+    const h = intakeOf(search, hash);
+    assert.deepEqual(clipsFrom(h), [[expected, false, '']]);
+    assert.equal(h.sheetOpen(), false);
+    assert.deepEqual(h.replaced, ['/clip/'], 'query and fragment are both consumed');
+    assert.ok(h.toasts.some(t => t.kind === 'warn' && /without URL Encode/.test(t.message)));
+  });
+}
+
+test('?add= keeps a bare # at the very end of the address', T, () => {
+  const h = loadClip({ search: '?add=C' });
+  h.context.location.href = 'https://example.test/clip/?add=C#';
+  h.run('handleUrlIntake()');
+  assert.deepEqual(h.texts(), ['C#']);
+});
+
+test('?add= pin= and label= still work before and after an encoded text, and before an unencoded one', T, () => {
+  assert.deepEqual(clipsFrom(intakeOf('?pin=1&label=work&add=a%26b')), [['a&b', true, 'work']]);
+  assert.deepEqual(clipsFrom(intakeOf('?add=a%26b%23c&label=work&pin=1')), [['a&b#c', true, 'work']]);
+  assert.deepEqual(clipsFrom(intakeOf('?pin=1&add=a&b')), [['a&b', true, '']]);
+  const clean = intakeOf('?add=a%26b%23c&pin=1');
+  assert.equal(clean.toasts.some(t => /URL Encode/.test(t.message)), false, 'encoded text raises no warning');
+});
+
+test('?add= says how many characters were saved, also for a duplicate', T, () => {
+  const one = intakeOf('?add=x');
+  assert.deepEqual(one.toasts.map(t => t.message), ['Saved · 1 character.']);
+  one.context.location.search = '?add=x';
+  one.run('handleUrlIntake()');
+  assert.equal(one.toasts.at(-1).message, 'Already had this — moved it to the top · 1 character.');
+});
+
+test('the test line reports whether the whole text arrived', T, () => {
+  const line = loadClip().run('TEST_LINE');
+  const pass = intakeOf('?add=' + encodeURIComponent(line));
+  assert.deepEqual(pass.texts(), [line]);
+  assert.ok(pass.toasts.some(t => /^Test passed/.test(t.message)));
+
+  // Without URL Encode, Shortcuts delivers only what precedes the first space / new line.
+  for (const cut of ['테스트', '테스트 clip ', line.split('\n')[0]]) {
+    const failed = intakeOf('?add=' + encodeURIComponent(cut));
+    assert.ok(failed.toasts.some(t => t.kind === 'warn' && /^Test incomplete/.test(t.message)), JSON.stringify(cut));
+  }
+  for (const other of ['테스트 clip & 100% + 한글', '테스트 결과 정리', 'Hello']) {
+    const quiet = intakeOf('?add=' + encodeURIComponent(other));
+    assert.equal(quiet.toasts.some(t => /^Test /.test(t.message)), false, other);
+  }
+});
+
+test('an address cut down to a bare ?add still says nothing arrived and is cleared', T, () => {
+  for (const search of ['?add', '?add&pin=1']) {
+    const h = intakeOf(search);
+    assert.deepEqual(h.texts(), [], search);
+    assert.ok(h.toasts.some(t => /^Nothing to add/.test(t.message)), search);
+    assert.deepEqual(h.replaced, ['/clip/']);
+  }
+  assert.deepEqual(intakeOf('?address=1').replaced, [], 'other parameters are not an intake');
+});
+
+test('only pin=0 / pin=1 count as an option; anything else stays in the text; many options parse quickly', T, () => {
+  assert.deepEqual(clipsFrom(intakeOf('?add=Wifi&pin=1234')), [['Wifi&pin=1234', false, '']]);
+  const started = Date.now();
+  intakeOf('?add=x' + '&pin=1'.repeat(30000));
+  assert.ok(Date.now() - started < 1000, 'linear in the number of trailing options');
+});
+
+test('?add=...&pin=1 with a full pin list saves the text unpinned instead of dropping it', T, () => {
+  const h = loadClip();
+  h.run(`for (let i = 0; i < CONFIG.maxPinned; i++) addItem('clip', 'p' + i, { pinned: true })`);
+  h.context.location.search = '?add=keep%20me&pin=1';
+  h.run('handleUrlIntake()');
+  assert.deepEqual(Array.from(h.run(`state.items.filter(i => i.text === 'keep me').map(i => i.pinned)`)), [false]);
+  assert.ok(h.toasts.some(t => /Saved without pinning/.test(t.message)));
 });
