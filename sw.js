@@ -7,7 +7,7 @@
      already installed this app.
    ========================================================================== */
 
-const CACHE = 'clip-v1-2026.11.30-addfull1';
+const CACHE = 'clip-v1-2026.11.30-addfull2';
 
 /* Caches with this prefix are never deleted here — they're the mirror
    used to carry items between the Home Screen app and Safari (see

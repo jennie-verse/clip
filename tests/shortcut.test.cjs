@@ -411,3 +411,45 @@ test('?add=...&pin=1 with a full pin list saves the text unpinned instead of dro
   assert.deepEqual(Array.from(h.run(`state.items.filter(i => i.text === 'keep me').map(i => i.pinned)`)), [false]);
   assert.ok(h.toasts.some(t => /Saved without pinning/.test(t.message)));
 });
+
+test('?add= keeps the text on screen and the address in place when saving fails', T, () => {
+  const h = loadClip({ search: '?add=precious%20text&label=desk' });
+  h.run(`['edit-text', 'edit-label', 'edit-pinned'].forEach(id => { el[id] = __fakeNode(); }); updateEditCount = () => {};`);
+  h.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  h.run('handleUrlIntake()');
+  assert.deepEqual(h.texts(), []);
+  assert.deepEqual(h.replaced, [], 'the address still holds the text, so a reload retries');
+  assert.deepEqual(Array.from(h.editorCalls[0]), ['clip', null]);
+  assert.equal(h.node('edit-text').value, 'precious text');
+  assert.equal(h.node('edit-label').value, 'desk');
+});
+
+test('the length limits never leave half an emoji behind', T, () => {
+  const h = loadClip({ search: '?add=' + encodeURIComponent('b'.repeat(19999) + '😀tail') + '&label=' + encodeURIComponent('a'.repeat(39) + '😀') });
+  h.run('handleUrlIntake()');
+  assert.equal(h.texts()[0], 'b'.repeat(19999));
+  assert.equal(h.run('state.items[0].label'), 'a'.repeat(39));
+});
+
+test('a link ending in &label= or &pin=1 that arrives unencoded is kept whole', T, () => {
+  for (const link of ['https://e.com/a?x=1&label=foo', 'https://e.com/a?x=1&pin=1']) {
+    const h = intakeOf('?add=' + link);
+    assert.deepEqual(clipsFrom(h), [[link, false, '']]);
+    assert.ok(h.toasts.some(t => /without URL Encode/.test(t.message)));
+  }
+  assert.deepEqual(clipsFrom(intakeOf('?add=plain&pin=1')), [['plain', true, '']]);
+});
+
+test('once the editor saves a text whose intake failed, the address is cleared so a reload cannot add it again', T, () => {
+  const h = loadClip({ search: '?add=retry%20me' });
+  h.run(`['edit-text', 'edit-label', 'edit-pinned'].forEach(id => { el[id] = __fakeNode(); }); updateEditCount = () => {};`);
+  const setItem = h.context.localStorage.setItem;
+  h.context.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  h.run('handleUrlIntake()');
+  h.run('saveEditor()');
+  assert.deepEqual(h.replaced, [], 'still failing: the address stays');
+  h.context.localStorage.setItem = setItem;
+  h.run('saveEditor()');
+  assert.deepEqual(h.texts(), ['retry me']);
+  assert.deepEqual(h.replaced, ['/clip/']);
+});

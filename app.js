@@ -17,7 +17,7 @@
 // ./sw.js — Clip loads as a plain script (no <script type="module">), so
 // this lives here instead of a separate version.js the way the ES-module
 // apps do it.
-const APP_BUILD = '2026.11.30-addfull1';
+const APP_BUILD = '2026.11.30-addfull2';
 const CONFIG = {
   appName: 'Clip',
   fileBase: 'clip',
@@ -50,6 +50,11 @@ function isoOr(v) {
   const d = v ? new Date(v) : new Date();
   return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
 }
+/** Cuts to the limit without leaving half of a two-unit character (emoji) at the end. */
+function clipTo(text, max) {
+  const cut = String(text).slice(0, max);
+  return cut.length < String(text).length && /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
 function cmpAsc(a, b) { return new Date(a).getTime() - new Date(b).getTime(); }
 function cmpDesc(a, b) { return new Date(b).getTime() - new Date(a).getTime(); }
 function localDateStamp(value) {
@@ -77,13 +82,13 @@ let pendingJournalDeletes = [];
 function normalizeItem(it, opts = {}) {
   const createdAt = isoOr(it.createdAt);
   const kind = 'clip';
-  const text = String(it.text == null ? '' : it.text).slice(0, CONFIG.maxTextLength);
+  const text = clipTo(it.text == null ? '' : it.text, CONFIG.maxTextLength);
   const fallbackTouched = opts.fallbackTouchedAt || createdAt;
   return {
     id: typeof it.id === 'string' && it.id ? it.id : makeId(),
     kind,
     text,
-    label: kind === 'clip' && typeof it.label === 'string' ? it.label.slice(0, CONFIG.maxLabelLength) : '',
+    label: kind === 'clip' && typeof it.label === 'string' ? clipTo(it.label, CONFIG.maxLabelLength) : '',
     type: kind === 'clip' ? (TYPE_LABEL[it.type] ? it.type : detectType(text)) : '',
     pinned: it.pinned === true,
     createdAt,
@@ -258,11 +263,11 @@ function addItem(kind, rawText, opts = {}) {
 
   let truncated = false;
   if (text.length > CONFIG.maxTextLength) {
-    text = text.slice(0, CONFIG.maxTextLength);
+    text = clipTo(text, CONFIG.maxTextLength);
     truncated = true;
   }
 
-  const label = kind === 'clip' ? String(opts.label || '').trim().slice(0, CONFIG.maxLabelLength) : '';
+  const label = kind === 'clip' ? clipTo(String(opts.label || '').trim(), CONFIG.maxLabelLength) : '';
   const pinned = opts.pinned === true;
 
   if (kind === 'clip' && state.settings.mergeDuplicates) {
@@ -329,9 +334,9 @@ function copyItem(item) {
 function updateItem(item, { text, label, pinned }) {
   const previous = JSON.stringify(state);
   const previousDeletes = pendingJournalDeletes.length;
-  item.text = String(text).slice(0, CONFIG.maxTextLength);
+  item.text = clipTo(text, CONFIG.maxTextLength);
   if (item.kind === 'clip') {
-    item.label = String(label || '').trim().slice(0, CONFIG.maxLabelLength);
+    item.label = clipTo(String(label || '').trim(), CONFIG.maxLabelLength);
     item.type = detectType(item.text);
   }
   item.pinned = pinned;
@@ -707,7 +712,9 @@ function readAddIntake(search, hash) {
   }
   after.reverse();
   let value = whole.slice(0, end);
-  const unencoded = /[&#]/.test(value);
+  // An option peeled off a text that has its own "?" is more likely the rest of a link
+  // (…?x=1&label=y) than something added on purpose.
+  const unencoded = /[&#]/.test(value) || (after.length > 0 && value.includes('?'));
   if (unencoded) value = whole;
 
   const options = queryParams([before].concat(unencoded ? [] : after).filter(Boolean).join('&'));
@@ -755,14 +762,26 @@ function handleUrlIntake() {
 
   if (!intake) return;
 
-  // The fragment can be part of the text (see readAddIntake), so it goes too.
-  try { history.replaceState({}, '', location.pathname); } catch (e) { /* ignore */ }
-
   // A full pin list must not cost the text: nobody can retype it from here.
   const pinFull = intake.pin && countPinned() >= CONFIG.maxPinned;
   const res = addItem('clip', intake.text, { pinned: intake.pin && !pinFull, label: intake.label });
+  const blank = intake.text.trim() === '';
+  // The address is the only other copy of the text, so it stays until the text is safe
+  // (a reload then tries again). The fragment can be part of the text, so it goes too.
+  if (res || blank) {
+    try { history.replaceState({}, '', location.pathname); } catch (e) { /* ignore */ }
+  }
   if (!res) {
-    if (intake.text.trim() === '') toast('Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', 'warn', 7000);
+    if (blank) toast('Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', 'warn', 7000);
+    else {
+      // Saving failed (storage full or blocked): keep the text on screen so it can be copied.
+      openEditor('clip', null);
+      editorHoldsIntake = true;
+      el['edit-text'].value = intake.text;
+      el['edit-label'].value = intake.label;
+      el['edit-pinned'].checked = intake.pin && !pinFull;
+      updateEditCount();
+    }
     return;
   }
   if (pinFull && !res.item.pinned) toast('Pin limit reached (' + CONFIG.maxPinned + '). Saved without pinning.', 'warn', 5000);
@@ -1011,8 +1030,11 @@ function confirmClose(answer) {
 
 let editingId = null;
 let editingKind = 'clip';
+// True while the editor holds a ?add= text that could not be saved (see handleUrlIntake).
+let editorHoldsIntake = false;
 
 function openEditor(kind, item) {
+  editorHoldsIntake = false;
   editingId = item ? item.id : null;
   editingKind = item ? item.kind : kind;
   const isClip = editingKind === 'clip';
@@ -1052,6 +1074,11 @@ function saveEditor() {
   } else {
     const res = addItem(editingKind, text, { label, pinned });
     if (!res) return;
+    if (editorHoldsIntake) {
+      // The text is saved now, so a reload must not add it from the address again.
+      editorHoldsIntake = false;
+      try { history.replaceState({}, '', location.pathname); } catch (e) { /* ignore */ }
+    }
     closeSheet();
     render();
     flashCard(res.item.id);
@@ -1937,7 +1964,7 @@ async function importJournalBackfill() {
 }
 async function redactJournalContent() {
   if (!isJournalEnabled()) { toast('Turn on Include in journal first.', 'warn'); return; }
-  if (isJournalContentEnabled()) { toast('Turn off Upload content on every active installation first.', 'warn', 5000); return; }
+  if (isJournalContentEnabled()) { toast('Turn off Include quote and note bodies on every active installation first.', 'warn', 5000); return; }
   const from = el['journal-from'].value;
   const to = el['journal-to'].value;
   if (!backfillDayCount(from, to)) { toast('Choose a valid date range.', 'warn'); return; }
@@ -2153,8 +2180,8 @@ function init() {
   loadState();
   applyFontStep();
   bind();
-  handleUrlIntake();
   render();
+  handleUrlIntake();   // after the first render, so the new card keeps its highlight
   if (!storageOK) toast('Storage is limited in this browser. Turn off Private Browsing in Safari.', 'err', 7000);
   registerSW();
   ensurePersistentStorage();
