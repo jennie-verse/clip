@@ -49,24 +49,36 @@
 1. 단축어(Shortcuts) 앱에서 `+`를 누르고, **New Shortcut** → **Rename**을 눌러 `Add to Clip`을 입력한 뒤 확인합니다.
 2. **Add Action**을 누르고 `Get Clipboard`를 검색해 선택합니다.
 3. 아래쪽 **Search Actions**를 눌러 `URL Encode`를 검색해 선택합니다. 모드는 **Encode** 그대로 둡니다. 복사한 글이 주소 안에 안전하게 실려 가도록 바꿔 줍니다.
-4. `Text`를 검색해 선택합니다. 텍스트 칸을 누르고 복사해 둔 주소를 붙여넣습니다. 직접 치지 말고 붙여넣으세요(자동 대문자·자동 고침으로 주소가 바뀌는 것을 막습니다). 커서는 맨 끝에 둡니다.
-5. 같은 칸에서 키보드 위의 **Select Variable**을 누르고, **URL Encode** 아래의 파란 **URL Encoded Text** 토큰을 누릅니다. `=` 바로 뒤에 파란 알약 모양으로 들어갑니다.
-6. `Open URLs`를 검색해 선택합니다. 칸에 파란 **Text** 알약이 들어 있어야 합니다. 비어 있으면 칸을 눌러 **Select Variable**을 고르고 파란 **Text** 토큰을 누릅니다.
-7. **Done**을 누릅니다.
+4. `Replace Text`를 검색해 선택합니다. 이 동작의 입력은 **URL Encoded Text**여야 합니다. **Show More**(또는 화살표)를 눌러 **Regular Expression**을 켜고, **Replace** 뒤 칸에는 첫 번째 값, **with** 뒤 칸에는 두 번째 값을 넣습니다. 직접 치지 말고 앱의 **How to make one**에 있는 **Copy first value** / **Copy second value**로 붙여넣으세요.
+
+   ```
+   ([^%]{100}|[^%A-Za-z0-9])
+   ```
+
+   ```
+   $1%00
+   ```
+
+   긴 링크나 코드처럼 끊김 없는 글자가 100자 이어질 때마다, 그리고 인코딩되지 않고 남은 문장 부호 뒤에 표시(`%00`)를 넣어 단축어가 자르지 못하게 합니다. Clip은 저장할 때 이 표시를 지우므로 글은 원래대로 남습니다.
+5. `Text`를 검색해 선택합니다. 텍스트 칸을 누르고 복사해 둔 주소를 붙여넣습니다. 직접 치지 말고 붙여넣으세요(자동 대문자·자동 고침으로 주소가 바뀌는 것을 막습니다). 커서는 맨 끝에 둡니다.
+6. 같은 칸에서 키보드 위의 **Select Variable**을 누르고, **Replace Text** 아래의 파란 **Updated Text** 토큰을 누릅니다. `=` 바로 뒤에 파란 알약 모양으로 들어갑니다.
+7. `Open URLs`를 검색해 선택합니다. 칸에 파란 **Text** 알약이 들어 있어야 합니다. 비어 있으면 칸을 눌러 **Select Variable**을 고르고 파란 **Text** 토큰을 누릅니다.
+8. **Done**을 누릅니다.
 
 완성된 모습은 이렇습니다.
 
 ```
-Get Clipboard → URL Encode → Text(https://jennie-verse.github.io/clip/?add=[URL Encoded Text]) → Open URLs([Text])
+Get Clipboard → URL Encode → Replace Text → Text(https://jennie-verse.github.io/clip/?add=[Updated Text]) → Open URLs([Text])
 ```
 
 ### 5-2. 테스트하기
 
-1. Clip 설정(Settings) → Shortcut → **How to make one**의 **2 · Test it**에서 **Copy test line**을 누르면 아래 **두 줄**이 복사됩니다. 공백, 줄바꿈, `&`, `%`, `+`, `#`, 따옴표, 괄호, 한글처럼 깨지기 쉬운 글자를 한 번에 확인합니다.
+1. Clip 설정(Settings) → Shortcut → **How to make one**의 **2 · Test it**에서 **Copy test line**을 누르면 **세 줄**의 시험 글이 복사됩니다. 공백, 줄바꿈, `&`, `%`, `+`, `#`, 따옴표, 괄호, 한글과 함께, 셋째 줄의 **끊김 없는 400자**로 긴 문자열까지 확인합니다.
 
    ```
    테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.
    둘째 줄
+   긴 글 aaaa…(a가 400개) 끝 y).
    ```
 
 2. 단축어 편집 화면의 ▶를 누르거나 단축어 목록에서 `Add to Clip`을 누릅니다.
@@ -103,24 +115,34 @@ iOS는 웹페이지가 사용자 몰래 클립보드를 읽지 못하게 막습�
 
 ### 5-7. 문제가 생기면
 
+- **"Test failed — Replace Text must come after URL Encode"**가 뜬다: **Replace Text**가 **URL Encode**보다 위에 있거나 입력이 **URL Encoded Text**가 아닙니다(5-8의 1~2번).
 - **복사한 글의 첫 단어나 첫 몇 글자만 저장된다**(또는 **Test incomplete**): 가장 가능성이 큰 원인은 글이 **URL Encode를 거치지 않고** 주소에 붙은 것입니다. 이때 단축어가 **첫 공백·줄바꿈·따옴표** 같은 글자 앞에서 주소를 잘라 버려서(macOS의 단축어 변환 엔진으로 재현), 잘린 뒷부분은 Clip에 도착하지 않습니다. Clip에서 되살릴 수 없으므로 원문을 다시 복사하세요. 단축어를 열어 세 가지를 확인합니다.
-  1. **URL Encode**가 **Text** 바로 앞에 있다(모드 **Encode**).
-  2. Text 칸의 `=` 뒤 파란 알약이 **URL Encoded Text**다. **Clipboard**나 **Shortcut Input**이면 안 됩니다. 알약을 지우고 **Select Variable**에서 **URL Encode** 아래의 토큰을 다시 넣습니다.
+  1. 순서가 **URL Encode**(모드 **Encode**) → **Replace Text** → **Text**다.
+  2. Text 칸의 `=` 뒤 파란 알약이 **Updated Text**다. **Clipboard**나 **Shortcut Input**이면 안 됩니다. 알약을 지우고 **Select Variable**에서 **Replace Text** 아래의 토큰을 다시 넣습니다.
   3. **Open URLs** 칸에 파란 **Text** 알약이 있다.
 
   고친 뒤 5-2의 테스트를 다시 합니다. 확신이 없으면 5-1대로 새로 만드는 것이 가장 빠릅니다.
-- **단축어를 올바르게 만들었는데도 잘리고, 글에 아주 긴 링크나 코드가 있다**(띄어쓰기 없이 영문·숫자 수백 자): 같은 변환 엔진이 올바른 주소도 이런 구간 앞에서 자르는 것을 macOS에서 확인했습니다(약 300자부터). 이런 글은 **Paste from clipboard**(5-5)로 담으세요.
+- **긴 링크나 코드가 들어 있는 글만 잘린다**(띄어쓰기 없이 영문·숫자 수백 자): 단축어의 변환 과정이 이런 구간 앞에서 주소를 자릅니다(2026-11-30 iPhone에서 확인). **5-8**대로 **Replace Text** 단계를 넣으세요. **Paste from clipboard**(5-5)로 담아도 됩니다.
 - **"Your Shortcut sent this without URL Encode"**가 뜬다: 위와 같은 원인입니다. `&`나 `#` 뒤의 글까지 도착한 것은 모두 저장했지만, 빠진 부분이 있을 수 있으니 단축어를 고치세요.
 - **저장 알림의 글자 수(`Saved · N characters.`)가 원문보다 훨씬 적다**: 잘린 것입니다. 위 순서로 확인합니다.
-- **"Nothing to add — the clip was empty."**가 뜬다: 클립보드가 비어 있었거나, Text 칸에 파란 **URL Encoded Text** 알약이 없거나(5-1의 5번), 인코딩 안 된 글이 공백·줄바꿈·따옴표로 시작한 것입니다.
+- **"Nothing to add — the clip was empty."**가 뜬다: 클립보드가 비어 있었거나, Text 칸에 파란 **Updated Text** 알약이 없거나(5-1의 6번), 아주 긴 코드를 **Replace Text** 단계 없이 보냈거나(5-8), 인코딩 안 된 글이 공백·줄바꿈·따옴표로 시작한 것입니다.
 - **"Could not save on this device."**가 뜨고 입력 시트가 열린다: 저장 공간이 가득 찼거나 막혀 있습니다. 받은 글이 입력 칸에 남아 있으니 복사해 두거나, 공간을 확보한 뒤 **Save**를 누릅니다.
 - 화면의 알림은 **누르면 바로 닫힙니다**(Undo 알림 제외).
-- **저장된 카드에 `URL Encoded Text`라는 글자가 그대로 있다**(또는 주소처럼 보인다): 변수를 글자로 쳐 넣은 것입니다. 지우고 **Select Variable**로 다시 넣습니다.
+- **저장된 카드에 `Updated Text`라는 글자가 그대로 있다**(또는 주소처럼 보인다): 변수를 글자로 쳐 넣은 것입니다. 지우고 **Select Variable**로 다시 넣습니다.
 - **`Error: URI Too Long` 페이지가 뜬다**: 글이 이 방식에 비해 너무 깁니다. 5-5를 보세요.
 - **저장은 됐는데 `+`가 공백으로 보인다**: 앱을 `App version` `2026.11.19-shortcutauto2` 이상으로 갱신하면 맨 `+`도 그대로 저장됩니다(5-10).
-- **이 단축어가 아니라 예전 `?paste=1` 단축어를 쓰고 있다**: 5-8을 보세요.
+- **이 단축어가 아니라 예전 `?paste=1` 단축어를 쓰고 있다**: 5-8의 아래 부분을 보세요.
 
-### 5-8. `?paste=1`로 만든 단축어를 쓰고 계셨다면
+### 5-8. 이미 만들어 둔 단축어에 Replace Text 넣기
+
+0. **먼저** Clip이 `2026.11.30-addfull3` 이상인지 확인합니다(5-10의 확인 방법). 옛 버전은 새 단계를 읽지 못합니다.
+1. 단축어를 열고 `Replace Text`를 추가한 뒤 **URL Encode 바로 아래**로 끌어다 놓습니다.
+2. 그 동작의 입력이 **URL Encoded Text**인지 확인합니다. 다른 것이면 그 칸을 눌러 **Select Variable**에서 **URL Encoded Text**를 고릅니다.
+3. **Show More**(또는 화살표)를 눌러 **Regular Expression**을 켜고, 5-1의 4번에 있는 두 값을 붙여넣습니다.
+4. **Text** 칸의 **URL Encoded Text** 알약을 지우고, 같은 자리에 **Select Variable** → **Replace Text** 아래의 **Updated Text**를 넣습니다. 이 단계를 빠뜨리면 달라지는 것이 없습니다.
+5. 5-2의 테스트에서 **Test passed**가 보이면 끝입니다.
+
+**`?paste=1`로 만든 단축어를 쓰고 계셨다면**
 
 **Get Clipboard** → **Copy to Clipboard** → **Open URLs**(`…/clip/?paste=1`)로 만든 단축어는 자동으로 저장되지 않습니다. 이 단축어로 Clip을 열면 `Could not read the clipboard. Paste it below instead.` 알림이 뜨던 것이 `2026.11.19-shortcutpaste1` 이전 버전의 문제였고, 지금은 Paste 시트가 열려 5-5의 두 번 탭으로 저장됩니다. 원래처럼 자동으로 저장하려면 5-1처럼 새로 만드세요. 예전 단축어는 이름을 `Add long text to Clip` 같은 것으로 바꿔 긴 글용으로 남겨 두면 됩니다.
 
@@ -130,13 +152,13 @@ iOS는 웹페이지가 사용자 몰래 클립보드를 읽지 못하게 막습�
 
 ### 5-10. 새 버전을 배포한 직후에는
 
-Clip은 오프라인에서도 열리도록 기기에 저장해 둔 파일을 먼저 사용합니다. 그래서 새 버전을 배포한 직후 **첫 실행은 옛 버전으로 열리고**, 몇 초 뒤 새 버전이 설치되어 **새로 고치거나 다시 연 다음부터** 적용됩니다. 5-1대로 만든 자동 저장 단축어는 옛 버전에서도 저장되므로 이 때문에 막히지는 않습니다.
+Clip은 오프라인에서도 열리도록 기기에 저장해 둔 파일을 먼저 사용합니다. 그래서 새 버전을 배포한 직후 **첫 실행은 옛 버전으로 열리고**, 몇 초 뒤 새 버전이 설치되어 **새로 고치거나 다시 연 다음부터** 적용됩니다. 다만 **Replace Text** 단계를 넣은 단축어는 반드시 새 버전을 확인한 뒤에 사용하세요(5-8).
 
 새 버전 확인 방법:
 
 1. Safari에서 Clip을 열고 몇 초 기다립니다.
 2. 페이지를 새로 고칩니다(또는 탭을 닫고 다시 엽니다).
-3. 설정(Settings) 맨 아래 `App version`이 `2026.11.30-addfull2`(또는 더 새로운 버전)인지 봅니다.
+3. 설정(Settings) 맨 아래 `App version`이 `2026.11.30-addfull3`(또는 더 새로운 버전)인지 봅니다.
 
 홈 화면 앱은 앱을 열고 몇 초 기다린 뒤, 앱 전환 화면에서 완전히 닫고 다시 엽니다.
 

@@ -17,7 +17,7 @@
 // ./sw.js — Clip loads as a plain script (no <script type="module">), so
 // this lives here instead of a separate version.js the way the ES-module
 // apps do it.
-const APP_BUILD = '2026.11.30-addfull2';
+const APP_BUILD = '2026.11.30-addfull3';
 const CONFIG = {
   appName: 'Clip',
   fileBase: 'clip',
@@ -50,6 +50,10 @@ function isoOr(v) {
   const d = v ? new Date(v) : new Date();
   return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
 }
+/* A build older than the Replace Text recipe decoded its %00 marker into
+   invisible NUL characters; they are dropped whenever text is read or added. */
+const NUL = String.fromCharCode(0);
+function withoutNul(text) { return String(text).split(NUL).join(''); }
 /** Cuts to the limit without leaving half of a two-unit character (emoji) at the end. */
 function clipTo(text, max) {
   const cut = String(text).slice(0, max);
@@ -82,7 +86,7 @@ let pendingJournalDeletes = [];
 function normalizeItem(it, opts = {}) {
   const createdAt = isoOr(it.createdAt);
   const kind = 'clip';
-  const text = clipTo(it.text == null ? '' : it.text, CONFIG.maxTextLength);
+  const text = clipTo(withoutNul(it.text == null ? '' : it.text), CONFIG.maxTextLength);
   const fallbackTouched = opts.fallbackTouchedAt || createdAt;
   return {
     id: typeof it.id === 'string' && it.id ? it.id : makeId(),
@@ -258,7 +262,7 @@ function addItem(kind, rawText, opts = {}) {
     pendingJournalDeletes.length = previousDeletes;
     return false;
   };
-  let text = String(rawText == null ? '' : rawText).replace(/\r\n/g, '\n');
+  let text = withoutNul(rawText == null ? '' : rawText).replace(/\r\n/g, '\n');
   if (text.trim() === '') return null;
 
   let truncated = false;
@@ -664,9 +668,14 @@ function writeClipboard(text) {
 //      ContentKit framework, 2026-11-30). The rest never reaches this page, so
 //      Clip cannot restore it — it can only make the short result visible (the
 //      character count in the "Saved" message, and the test-line check below).
-//      The same coercion also cut a correctly encoded address in front of an
-//      unbroken run of about 300 or more letters/digits (a very long token);
-//      the ?paste=1 route is the way around that.
+//      The same coercion also cuts a correctly encoded address in front of an
+//      unbroken run of about 300 or more characters without a "%" (a very long
+//      link or code; confirmed on the owner's iPhone 2026-11-30). The recipe
+//      therefore has a Replace Text step after URL Encode that writes the
+//      marker %00 after every 100 such characters, and after any punctuation
+//      URL Encode may have left bare (a bare "." at the very end is cut too);
+//      it is removed again here.
+//      A "%00" typed by the user arrives as %2500, so it is not affected.
 //   2. A bare "&" or "#" that does arrive used to end the value here too
 //      ("&" starts the next parameter, "#" starts the fragment). A correctly
 //      encoded value contains neither, so everything after add= is kept as text.
@@ -694,6 +703,7 @@ function queryParams(query) { return new URLSearchParams(query.replace(/\+/g, '%
  * unencoded: the text holds a bare "&" or "#", so all of it (parameters-looking
  * parts included) is treated as text — saving too much beats losing the end.
  */
+const BREAK_MARK = /%00/g;                   // inserted by the Shortcut's Replace Text step
 const ADD_PARAM = /[?&]add(?:=|(?=&|$))/;   // a cut address can arrive as a bare "?add"
 function readAddIntake(search, hash) {
   const found = ADD_PARAM.exec(search);
@@ -720,19 +730,21 @@ function readAddIntake(search, hash) {
   const options = queryParams([before].concat(unencoded ? [] : after).filter(Boolean).join('&'));
   return {
     raw: value,
-    text: queryParams('add=' + value.replace(/&/g, '%26')).get('add'),
+    text: queryParams('add=' + value.replace(BREAK_MARK, '').replace(/&/g, '%26')).get('add'),
     unencoded,
     pin: options.get('pin') === '1',
     label: options.get('label') || ''
   };
 }
 
-/** 'pass' / 'partial' when the saved text is the guide's test line (whole, or only its beginning). */
+/** 'pass' / 'partial' when the saved text is the guide's test line (whole, or only its beginning),
+    'misplaced' when the marker ended up inside it (Replace Text ran before URL Encode). */
 function testLineResult(text) {
   const got = String(text).replace(/\r\n/g, '\n').trimEnd();
   if (got === TEST_LINE) return 'pass';
-  // The shorter line that earlier builds copied is not a failed run.
-  if (got === OLD_TEST_LINE || !got.startsWith('테스트') || !TEST_LINE.startsWith(got)) return null;
+  if (got.includes('%00') && got.replace(BREAK_MARK, '').startsWith('테스트')) return 'misplaced';
+  // The shorter lines that earlier builds copied are not failed runs.
+  if (OLD_TEST_LINES.includes(got) || !got.startsWith('테스트') || !TEST_LINE.startsWith(got)) return null;
   return 'partial';
 }
 
@@ -772,7 +784,7 @@ function handleUrlIntake() {
     try { history.replaceState({}, '', location.pathname); } catch (e) { /* ignore */ }
   }
   if (!res) {
-    if (blank) toast('Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', 'warn', 7000);
+    if (blank) toast('Nothing to add — the clip was empty. If you did copy text, check URL Encode and Replace Text in your Shortcut.', 'warn', 7000);
     else {
       // Saving failed (storage full or blocked): keep the text on screen so it can be copied.
       openEditor('clip', null);
@@ -794,7 +806,9 @@ function handleUrlIntake() {
   if (test === 'pass') {
     toast('Test passed — the whole test line arrived.', 'ok', 5000);
   } else if (test === 'partial') {
-    toast('Test incomplete — only the beginning arrived. If you were testing your Shortcut, its Text box must end with the blue URL Encoded Text pill.', 'warn', 10000);
+    toast('Test incomplete — only the beginning arrived. If you were testing your Shortcut, check URL Encode and Replace Text in Settings > How to make one.', 'warn', 10000);
+  } else if (test === 'misplaced') {
+    toast('Test failed — Replace Text must come after URL Encode, and take URL Encoded Text.', 'warn', 10000);
   } else if (intake.unencoded) {
     toast('Your Shortcut sent this without URL Encode, so part of it may be missing. See Settings > How to make one.', 'warn', 10000);
   } else if (looksTruncatedByUrlLimit(intake.raw)) {
@@ -819,7 +833,7 @@ function cache() {
     'sheet-view', 'view-text', 'btn-view-copy',
     'sheet-settings', 'sheet-guide', 'sheet-menu', 'menu-preview', 'menu-list',
     'modal-confirm', 'confirm-title', 'confirm-desc', 'btn-confirm-yes', 'btn-confirm-no',
-    'toast-wrap', 'app-url', 'app-paste-url', 'guide-url', 'guide-paste-url', 'btn-copy-url', 'btn-copy-paste-url', 'btn-copy-url2', 'btn-copy-paste-url2', 'btn-copy-test', 'btn-open-guide',
+    'toast-wrap', 'app-url', 'app-paste-url', 'guide-url', 'guide-paste-url', 'btn-copy-url', 'btn-copy-paste-url', 'btn-copy-url2', 'btn-copy-paste-url2', 'btn-copy-test', 'btn-copy-find', 'btn-copy-replace', 'btn-open-guide',
     'btn-fontstep-reset', 'retention-group', 'btn-clear-expired', 'cleanup-line', 'set-merge',
     'btn-export-json', 'btn-import-json', 'btn-export-csv', 'file-import', 'btn-wipe',
     'mode-line', 'btn-pull-other', 'pull-other-hint', 'storage-line', 'backup-line', 'app-version-note',
@@ -1219,9 +1233,14 @@ function applyRetentionUI() {
 function baseUrl() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
 function appUrl() { return baseUrl() + '?add='; }
 function pasteShortcutUrl() { return baseUrl() + '?paste=1'; }
-// Two lines with the characters that usually break a Shortcut (spaces, new line, & % + # quotes, brackets).
-const TEST_LINE = '테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.\n둘째 줄';
-const OLD_TEST_LINE = '테스트 clip & 100% + 한글';
+// The characters that usually break a Shortcut (spaces, new line, & % + # quotes, brackets),
+// then a long run with no break, which only arrives whole with the Replace Text step.
+const LONG_RUN = 400;
+const TEST_LINE = '테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.\n둘째 줄\n긴 글 ' + 'a'.repeat(LONG_RUN) + ' 끝 y).';
+const OLD_TEST_LINES = ['테스트 clip & 100% + 한글', '테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.\n둘째 줄'];
+// The two boxes of the Shortcut's Replace Text step, copied from the guide.
+const BREAK_FIND = '([^%]{100}|[^%A-Za-z0-9])';
+const BREAK_REPLACE = '$1%00';
 
 function backupAgoText(iso) {
   const then = new Date(iso).getTime();
@@ -2110,6 +2129,11 @@ function bind() {
   el['btn-copy-test'].addEventListener('click', () => writeClipboard(TEST_LINE)
     .then(() => toast('Test line copied.', 'ok'))
     .catch(() => toast('Could not copy — press and hold the test line instead.', 'warn', 4000)));
+  const copyBox = (text) => () => writeClipboard(text)
+    .then(() => toast('Copied.', 'ok', 1800))
+    .catch(() => toast('Could not copy — press and hold the text instead.', 'warn', 4000));
+  el['btn-copy-find'].addEventListener('click', copyBox(BREAK_FIND));
+  el['btn-copy-replace'].addEventListener('click', copyBox(BREAK_REPLACE));
   el['btn-open-guide'].addEventListener('click', () => { closeSheet(); refreshSettingsUI(); openSheet(el['sheet-guide']); });
 
   el['btn-export-json'].addEventListener('click', exportJson);

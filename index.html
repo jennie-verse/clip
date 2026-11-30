@@ -181,7 +181,7 @@
       </label>
 
       <h3 class="sec-head">Shortcut</h3>
-      <p class="sec-desc">Copy something, run your Shortcut, and Clip saves it by itself. In the Shortcuts app, <b>Open URLs</b> opens this address followed by the copied text, run through <b>URL Encode</b>.</p>
+      <p class="sec-desc">Copy something, run your Shortcut, and Clip saves it by itself. In the Shortcuts app, <b>Open URLs</b> opens this address followed by the copied text, run through <b>URL Encode</b> and <b>Replace Text</b>.</p>
       <div class="url-box"><code id="app-url">…</code></div>
       <div class="btn-row">
         <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-url">Copy address</button>
@@ -306,18 +306,24 @@
         <li>Open the Shortcuts app and tap <b>+</b>. Tap <b>New Shortcut</b>, tap <b>Rename</b>, type <b>Add to Clip</b> and confirm.</li>
         <li>Tap <b>Add Action</b>, search for <b>Get Clipboard</b> and tap it.</li>
         <li>Tap <b>Search Actions</b>, search for <b>URL Encode</b> and tap it. Leave it on <b>Encode</b>. It makes the copied text safe to carry inside an address.</li>
+        <li>Search for <b>Replace Text</b> and tap it. Its row must take <b>URL Encoded Text</b>. Tap <b>Show More</b> (or the arrow) and turn on <b>Regular Expression</b>. Paste the first value into the box after <b>Replace</b>, and the second into the box after <b>with</b>. This is what lets a very long link or code arrive whole.
+          <div class="url-box"><code>([^%]{100}|[^%A-Za-z0-9])</code></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-find">Copy first value</button>
+          <div class="url-box"><code>$1%00</code></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-replace">Copy second value</button>
+        </li>
         <li>Search for <b>Text</b> and tap it. Tap its text box and paste this address (tap <b>Copy address</b> first), with the cursor left at the very end.
           <div class="url-box"><code id="guide-url">…</code></div>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-url2">Copy address</button>
         </li>
-        <li>Still in that text box, tap <b>Select Variable</b> above the keyboard, then tap the blue <b>URL Encoded Text</b> token under the <b>URL Encode</b> action. It appears as a blue pill right after the “=”.</li>
+        <li>Still in that text box, tap <b>Select Variable</b> above the keyboard, then tap the blue <b>Updated Text</b> token under the <b>Replace Text</b> action. It appears as a blue pill right after the “=”.</li>
         <li>Search for <b>Open URLs</b> and tap it. Its box must show the blue <b>Text</b> pill. If it is empty, tap it, choose <b>Select Variable</b> and tap the blue <b>Text</b> token.</li>
         <li>Tap <b>Done</b>.</li>
       </ol>
 
       <h3 class="sec-head">2 · Test it</h3>
       <ol class="steps">
-        <li>Tap <b>Copy test line</b>. It copies these two lines: <code class="test-line">테스트 clip &amp; 100% + 한글 #1 (a) "b" [c] 끝.<br>둘째 줄</code>
+        <li>Tap <b>Copy test line</b>. It copies this text, three lines (the last one holds 400 letters in a row): <code class="test-line">테스트 clip &amp; 100% + 한글 #1 (a) "b" [c] 끝.<br>둘째 줄<br>긴 글 aaaa…</code>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-test">Copy test line</button>
         </li>
         <li>Run <b>Add to Clip</b>: tap ▶ in the editor, or tap it in the Shortcuts list. Clip opens in Safari and shows <b>“Test passed — the whole test line arrived.”</b> If it says <b>“Test incomplete”</b>, or only the first word was saved, see <b>If something is off</b> below. Every automatic save also shows how many characters arrived.</li>
@@ -344,13 +350,24 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btn-copy-paste-url2">Copy address</button>
       <p class="sec-desc spaced">It opens a Paste sheet: tap <b>Paste from clipboard</b>, then <b>Paste</b> on the small bubble iOS shows. iOS never lets a web page read your clipboard by itself, so this route cannot save automatically.</p>
 
+      <h3 class="sec-head">Already have the shortcut?</h3>
+      <p class="sec-desc">Add one step so very long links or codes arrive whole:</p>
+      <ol class="steps">
+        <li><b>First</b> open Clip in Safari, wait a few seconds, reload, and check that Settings shows <b>App version 2026.11.30-addfull3</b> or later. An older Clip cannot read the new step.</li>
+        <li>Open the shortcut, add <b>Replace Text</b>, and drag it directly under <b>URL Encode</b>.</li>
+        <li>Its row must take <b>URL Encoded Text</b>. If it shows something else, tap that field, choose <b>Select Variable</b> and tap <b>URL Encoded Text</b>.</li>
+        <li>Turn on <b>Regular Expression</b> and paste the two values from step 4 of part 1.</li>
+        <li>In the <b>Text</b> box, delete the <b>URL Encoded Text</b> pill. In the same place, choose <b>Select Variable</b> and tap <b>Updated Text</b>.</li>
+        <li>Run the test in part 2.</li>
+      </ol>
+
       <h3 class="sec-head">If something is off</h3>
       <ul class="steps">
-        <li><b>Only the first word or first few characters are saved</b>: most likely the text is travelling without <b>URL Encode</b>. Shortcuts then keeps only the part before the first space, new line, quote or similar mark. Open the shortcut and check three things: <b>URL Encode</b> comes right before <b>Text</b>; the pill after “=” in the Text box is <b>URL Encoded Text</b>, not <b>Clipboard</b> or <b>Shortcut Input</b>; and <b>Open URLs</b> shows the <b>Text</b> pill. Then run the test again. Clip cannot restore the missing part, so copy that text again.</li>
-        <li><b>Still cut, and the text has a very long link or code</b> (a few hundred letters or digits with no break): Shortcuts can cut such text even when it is set up correctly. Use <b>Paste from clipboard</b> instead (step 5).</li>
+        <li><b>Only the first word or first few characters are saved</b>: most likely the text is travelling without <b>URL Encode</b>. Shortcuts then keeps only the part before the first space, new line, quote or similar mark. Open the shortcut and check three things: the order is <b>URL Encode</b>, <b>Replace Text</b>, <b>Text</b>; the pill after “=” in the Text box is <b>Updated Text</b>, not <b>Clipboard</b> or <b>Shortcut Input</b>; and <b>Open URLs</b> shows the <b>Text</b> pill. Then run the test again. Clip cannot restore the missing part, so copy that text again.</li>
+        <li><b>Still cut, and the text has a very long link or code</b> (a few hundred letters or digits with no break): the <b>Replace Text</b> step is missing, or the Text box still holds <b>URL Encoded Text</b> instead of <b>Updated Text</b>. Check that <b>Regular Expression</b> is on and both values match step 1. <b>Paste from clipboard</b> also works.</li>
         <li><b>“Your Shortcut sent this without URL Encode”</b>: same fix. Clip kept everything that arrived, including the parts after “&amp;” or “#”.</li>
-        <li><b>“Nothing to add — the clip was empty.”</b> Nothing was on the clipboard, or the blue <b>URL Encoded Text</b> pill is missing from the Text box, or unencoded text began with a space, new line or quote.</li>
-        <li><b>The saved card says “URL Encoded Text”</b> (or looks like an address): the variable was typed as words. Delete it and insert it with <b>Select Variable</b>.</li>
+        <li><b>“Nothing to add — the clip was empty.”</b> Nothing was on the clipboard, or the blue <b>Updated Text</b> pill is missing from the Text box, or a very long code was sent without the <b>Replace Text</b> step, or unencoded text began with a space, new line or quote.</li>
+        <li><b>The saved card says “Updated Text”</b> (or looks like an address): the variable was typed as words. Delete it and insert it with <b>Select Variable</b>.</li>
         <li><b>A page that says “Error: URI Too Long”</b>: the clip is too long for this route. See step 5.</li>
         <li><b>The clip is not in the Home Screen app.</b> The Shortcut opens Clip in Safari, which keeps its own storage. Turn on Sync, or use <b>Import from the other mode</b> in Settings.</li>
         <li>A Shortcut built with <b>Get Clipboard</b> + <b>Copy to Clipboard</b> + <b>Open URLs</b> on the Paste address cannot save by itself — iOS asks for those two taps. Rebuild it as in step 1 to get automatic saving back.</li>

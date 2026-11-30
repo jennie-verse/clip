@@ -240,7 +240,12 @@ test('every element id app.js looks up exists in index.html, and the Paste sheet
   // The test line the guide shows is exactly the one its button copies (and it has the characters that usually break things).
   const shown = html.match(/<code class="test-line">(테스트 [\s\S]*?)<\/code>/);
   assert.ok(shown, 'test line shown in the guide');
-  assert.equal(shown[1].replace('<br>', '\n').replace('&amp;', '&'), loadClip().run('TEST_LINE'), 'shown test line matches the copied one');
+  const preview = shown[1].replace(/<br>/g, '\n').replace('&amp;', '&');
+  assert.ok(preview.endsWith('…') && loadClip().run('TEST_LINE').startsWith(preview.slice(0, -1)), 'shown test line is the beginning of the copied one');
+  // The guide's two Replace Text values are exactly what its buttons copy.
+  for (const [name, value] of [['BREAK_FIND', loadClip().run('BREAK_FIND')], ['BREAK_REPLACE', loadClip().run('BREAK_REPLACE')]]) {
+    assert.ok(html.includes('<code>' + value + '</code>'), name + ' shown in the guide');
+  }
   assert.ok(js.includes("el['btn-copy-test'].addEventListener('click', () => writeClipboard(TEST_LINE)"), 'test-line button wiring');
   // The automatic recipe comes first on screen; the two-tap route is the long-text fallback after it.
   assert.ok(html.indexOf('id="app-url"') < html.indexOf('id="app-paste-url"'), 'Settings: automatic address before the long-text address');
@@ -278,7 +283,7 @@ test('?add= with pin=1 and label= applies both; an empty ?add= saves nothing and
   const empty = loadClip({ search: '?add=' });
   empty.run('handleUrlIntake()');
   assert.deepEqual(empty.texts(), []);
-  assert.deepEqual(empty.toasts, [{ message: 'Nothing to add — the clip was empty. If you did copy text, check URL Encode in your Shortcut.', kind: 'warn' }]);
+  assert.deepEqual(empty.toasts, [{ message: 'Nothing to add — the clip was empty. If you did copy text, check URL Encode and Replace Text in your Shortcut.', kind: 'warn' }]);
 });
 
 test('?add= keeps 20,000 characters of a longer text and says so; a cut-through-the-encoding address is flagged', T, () => {
@@ -452,4 +457,62 @@ test('once the editor saves a text whose intake failed, the address is cleared s
   h.run('saveEditor()');
   assert.deepEqual(h.texts(), ['retry me']);
   assert.deepEqual(h.replaced, ['/clip/']);
+});
+
+// ── Very long runs (confirmed on iPhone 2026-11-30): the Shortcut breaks them with %00, Clip removes it ──
+// What the recipe sends: URL Encode, then Replace Text ([^%]{100}) -> $1%00 with Regular Expression on.
+const shortcutAddress = text => {
+  const h = loadClip();
+  return encodeURIComponent(text).replace(new RegExp(h.run('BREAK_FIND'), 'g'), h.run('BREAK_REPLACE'));
+};
+
+for (const [name, text] of [
+  ['400 letters after Korean', '시험 ' + 'a'.repeat(400) + ' 끝'],
+  ['a long link token', 'https://example.com/?t=' + 'Ab3-_.'.repeat(900) + '&u=1#x'],
+  ['a literal %00 and 100% typed by the user', 'a %00 b 100% ' + 'z'.repeat(250)],
+  ['Korean, emoji, new lines', '가나다 😀\n'.repeat(300)],
+]) {
+  test('?add= from the Replace Text recipe restores the exact text: ' + name, T, () => {
+    const address = shortcutAddress(text);
+    assert.ok(!/[^%]{103}/.test(address), 'no unbroken stretch is left in the address');
+    const h = intakeOf('?add=' + address);
+    assert.deepEqual(h.texts(), [text]);
+    assert.equal(h.toasts.some(t => t.kind === 'warn'), false);
+  });
+}
+
+test('the test line passes only when all of it arrives, long run included', T, () => {
+  const line = loadClip().run('TEST_LINE');
+  assert.ok(intakeOf('?add=' + shortcutAddress(line)).toasts.some(t => /^Test passed/.test(t.message)));
+  // Without the Replace Text step the phone keeps only the text before the long run.
+  for (const cut of [line.slice(0, line.indexOf(' aaaa')), '테스트 clip & 100% + 한글 #1 (a']) {
+    assert.ok(intakeOf('?add=' + encodeURIComponent(cut)).toasts.some(t => /^Test incomplete/.test(t.message) && /Replace Text/.test(t.message)), cut);
+  }
+  const old = intakeOf('?add=' + encodeURIComponent('테스트 clip & 100% + 한글 #1 (a) "b" [c] 끝.\n둘째 줄'));
+  assert.equal(old.toasts.some(t => /^Test /.test(t.message)), false);
+});
+
+test('punctuation an encoder leaves bare is followed by a marker and restored', T, () => {
+  const h = loadClip();
+  const sent = "Hello.world.(a)!".replace(new RegExp(h.run('BREAK_FIND'), 'g'), h.run('BREAK_REPLACE'));
+  assert.ok(sent.endsWith('!%00'), 'the address no longer ends in punctuation');
+  assert.deepEqual(intakeOf('?add=' + sent).texts(), ['Hello.world.(a)!']);
+});
+
+test('invisible marker characters saved by an older build are removed on load, on add and on import', T, () => {
+  const nul = String.fromCharCode(0);
+  const h = loadClip();
+  h.context.localStorage.setItem('clip.v1', JSON.stringify({ items: [{ id: 'x', text: 'aa' + nul + 'bb' }] }));
+  h.run('loadState()');
+  assert.deepEqual(h.texts(), ['aabb']);
+  h.context.__text = 'cc' + nul + 'dd';
+  h.run("addItem('clip', __text, {})");
+  assert.ok(h.texts().includes('ccdd'));
+});
+
+test('a Replace Text step placed before URL Encode is reported by the test line', T, () => {
+  const h = loadClip();
+  const wrong = h.run('TEST_LINE').replace(new RegExp(h.run('BREAK_FIND'), 'g'), h.run('BREAK_REPLACE'));
+  const seen = intakeOf('?add=' + encodeURIComponent(wrong));
+  assert.ok(seen.toasts.some(t => /Replace Text must come after URL Encode/.test(t.message)));
 });
